@@ -1,7 +1,11 @@
+import 'package:docbridgeconnect/core/theme/app_colors.dart';
 import 'package:docbridgeconnect/core/theme/app_motion.dart';
+import 'package:docbridgeconnect/core/theme/app_radius.dart';
+import 'package:docbridgeconnect/core/theme/app_spacing.dart';
 import 'package:docbridgeconnect/core/widgets/buttons/app_button.dart';
 import 'package:docbridgeconnect/features/pairing/controller/pairing_controller.dart';
 import 'package:docbridgeconnect/features/pairing/models/pairing_mode.dart';
+import 'package:docbridgeconnect/features/pairing/models/pairing_state.dart';
 import 'package:docbridgeconnect/features/pairing/models/pairing_status.dart';
 import 'package:docbridgeconnect/features/pairing/widgets/device_connection.dart';
 import 'package:docbridgeconnect/features/pairing/widgets/manual/manual_pair_view.dart';
@@ -10,14 +14,15 @@ import 'package:docbridgeconnect/features/pairing/widgets/pairing_tab_selector.d
 import 'package:docbridgeconnect/features/pairing/widgets/qr/qr_pair_view.dart';
 import 'package:docbridgeconnect/features/pairing/widgets/security_badge.dart';
 import 'package:docbridgeconnect/features/pairing/widgets/waiting_status.dart';
+import 'package:docbridgeconnect/routes/route_names.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 class PairingScreen extends StatefulWidget {
   const PairingScreen({super.key});
 
   @override
-  State<PairingScreen> createState() =>
-      _PairingScreenState();
+  State<PairingScreen> createState() => _PairingScreenState();
 }
 
 class _PairingScreenState extends State<PairingScreen> {
@@ -28,11 +33,13 @@ class _PairingScreenState extends State<PairingScreen> {
   void initState() {
     super.initState();
     _controller = PairingController(
-      onNavigateNext: () {
-        debugPrint(
-          'Navigating to next screen after successful pairing!',
-        );
-        // Future route navigation can be triggered here
+      onError: (message) {
+        _showErrorSnackbar(message);
+      },
+      onPairedSuccess: () {
+        if (mounted) {
+          context.go(RouteNames.home, extra: _controller.activeSession);
+        }
       },
     );
   }
@@ -41,6 +48,38 @@ class _PairingScreenState extends State<PairingScreen> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  void _onQrScanned(String rawQrData) {
+    _controller.handleQrScan(rawQrData);
+  }
+
+  void _onPairCodeEntered(String code) {
+    _controller.handlePairCode(code);
+  }
+
+  void _showErrorSnackbar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.surface,
+        behavior: SnackBarBehavior.floating,
+        shape: const RoundedRectangleBorder(borderRadius: AppRadius.button),
+        content: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded, color: AppColors.error),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(color: AppColors.textPrimary),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   SecurityStatus _getSecurityBadgeStatus() {
@@ -61,15 +100,12 @@ class _PairingScreenState extends State<PairingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final keyboardVisible =
-        MediaQuery.of(context).viewInsets.bottom > 0;
+    final keyboardVisible = MediaQuery.of(context).viewInsets.bottom > 0;
 
     return Scaffold(
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 20,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           child: ListenableBuilder(
             listenable: _controller,
             builder: (context, child) {
@@ -86,11 +122,7 @@ class _PairingScreenState extends State<PairingScreen> {
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: SizedBox(
-                        width:
-                            MediaQuery.of(
-                              context,
-                            ).size.width -
-                            40,
+                        width: MediaQuery.of(context).size.width - 40,
                         child: const PairingHeader(),
                       ),
                     ),
@@ -108,11 +140,7 @@ class _PairingScreenState extends State<PairingScreen> {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: SizedBox(
-                        width:
-                            MediaQuery.of(
-                              context,
-                            ).size.width -
-                            40,
+                        width: MediaQuery.of(context).size.width - 40,
                         child: const DeviceConnection(),
                       ),
                     ),
@@ -131,9 +159,7 @@ class _PairingScreenState extends State<PairingScreen> {
                       fit: BoxFit.scaleDown,
                       child: SecurityBadge(
                         status: _getSecurityBadgeStatus(),
-                        isGlowing:
-                            _controller.status ==
-                            PairingStatus.connecting,
+                        isGlowing: _controller.status == PairingStatus.connecting,
                       ),
                     ),
                   ),
@@ -155,34 +181,23 @@ class _PairingScreenState extends State<PairingScreen> {
                       duration: AppMotion.fast,
                       child: switch (_pairingMode) {
                         PairingMode.qr => QrPairView(
-                          key: const ValueKey('qr'),
-                          onUsePairCode: () {
-                            setState(() {
-                              _pairingMode =
-                                  PairingMode.manual;
-                            });
-                          },
-                          onQrScanned: (code) {
-                            _controller.startPairingProcess(
-                              code,
-                            );
-                          },
-                        ),
-                        PairingMode.manual =>
-                          ManualPairView(
+                            key: const ValueKey('qr'),
+                            isScanningEnabled: _controller.state == PairingState.scanning,
+                            onUsePairCode: () {
+                              setState(() {
+                                _pairingMode = PairingMode.manual;
+                              });
+                            },
+                            onQrScanned: _onQrScanned,
+                          ),
+                        PairingMode.manual => ManualPairView(
                             key: const ValueKey('manual'),
                             onUseQrScanner: () {
                               setState(() {
-                                _pairingMode =
-                                    PairingMode.qr;
+                                _pairingMode = PairingMode.qr;
                               });
                             },
-                            onPairCodeEntered: (code) {
-                              _controller
-                                  .startPairingProcess(
-                                    code,
-                                  );
-                            },
+                            onPairCodeEntered: _onPairCodeEntered,
                           ),
                       },
                     ),
@@ -196,16 +211,7 @@ class _PairingScreenState extends State<PairingScreen> {
                     text: 'Continue',
                     icon: Icons.arrow_forward_rounded,
                     enabled: statusConfig.isContinueEnabled,
-                    onPressed:
-                        statusConfig.isContinueEnabled
-                        ? () {
-                            debugPrint(
-                              'Pressed Continue Button!',
-                            );
-                            _controller.onNavigateNext
-                                ?.call();
-                          }
-                        : null,
+                    onPressed: statusConfig.isContinueEnabled ? () {} : null,
                   ),
                   AnimatedContainer(
                     duration: AppMotion.normal,
@@ -231,16 +237,13 @@ class _PairingScreenState extends State<PairingScreen> {
                           )
                         : Center(
                             child: WaitingStatus(
-                              key: ValueKey(
-                                _controller.status,
-                              ),
+                              key: ValueKey(_controller.status),
                               status: _controller.status,
-                              onRetry: _controller.retry,
+                              onRetry: () => _controller.resetToScanning(),
                               onScanQrAgain: () {
-                                _controller.resetToIdle();
+                                _controller.resetToScanning();
                                 setState(() {
-                                  _pairingMode =
-                                      PairingMode.qr;
+                                  _pairingMode = PairingMode.qr;
                                 });
                               },
                             ),

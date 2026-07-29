@@ -12,18 +12,19 @@ class QrPairView extends StatefulWidget {
     super.key,
     required this.onUsePairCode,
     this.onQrScanned,
+    this.isScanningEnabled = true,
   });
 
   final VoidCallback onUsePairCode;
   final ValueChanged<String>? onQrScanned;
+  final bool isScanningEnabled;
 
   @override
   State<QrPairView> createState() => _QrPairViewState();
 }
 
 class _QrPairViewState extends State<QrPairView> {
-  QrPermissionState _permissionState =
-      QrPermissionState.checking;
+  QrPermissionState _permissionState = QrPermissionState.checking;
 
   @override
   void initState() {
@@ -32,8 +33,7 @@ class _QrPairViewState extends State<QrPairView> {
   }
 
   Future<void> _checkPermission() async {
-    final granted =
-        await PermissionService.hasCameraPermission();
+    final granted = await PermissionService.hasCameraPermission();
 
     if (!mounted) return;
 
@@ -45,8 +45,7 @@ class _QrPairViewState extends State<QrPairView> {
   }
 
   Future<void> _requestPermission() async {
-    final status =
-        await PermissionService.requestCameraPermission();
+    final status = await PermissionService.requestCameraPermission();
 
     if (!mounted) return;
 
@@ -59,8 +58,7 @@ class _QrPairViewState extends State<QrPairView> {
 
       case PermissionStatus.permanentlyDenied:
         setState(() {
-          _permissionState =
-              QrPermissionState.permanentlyDenied;
+          _permissionState = QrPermissionState.permanentlyDenied;
         });
         break;
 
@@ -103,38 +101,32 @@ class _QrPairViewState extends State<QrPairView> {
         return Column(
           children: [
             const SizedBox(height: 24),
-
             Expanded(
               child: Center(
                 child: AspectRatio(
                   aspectRatio: 1,
                   child: QrScanner(
+                    isScanningEnabled: widget.isScanningEnabled,
                     onDetected: (value) {
-                      debugPrint('QR Detected: $value');
                       widget.onQrScanned?.call(value);
                     },
                   ),
                 ),
               ),
             ),
-
             const SizedBox(height: 24),
-
             Text(
               'Scan the QR Code displayed on your computer.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodyMedium,
             ),
-
             const SizedBox(height: 12),
-
             TextButton(
               onPressed: widget.onUsePairCode,
               child: const Text(
                 "Can't scan? Enter Pair Code",
               ),
             ),
-
             const SizedBox(height: 20),
           ],
         );

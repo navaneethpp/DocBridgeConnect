@@ -1,139 +1,158 @@
 import 'dart:async';
+import 'package:docbridgeconnect/features/pairing/models/pairing_session.dart';
+import 'package:docbridgeconnect/features/pairing/models/pairing_state.dart';
 import 'package:docbridgeconnect/features/pairing/models/pairing_status.dart';
+import 'package:docbridgeconnect/features/pairing/services/connection_service.dart';
+import 'package:docbridgeconnect/features/pairing/services/pair_code_validator.dart';
+import 'package:docbridgeconnect/features/pairing/services/qr_validator.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 class PairingController extends ChangeNotifier {
   PairingController({
-    PairingStatus initialStatus = PairingStatus.idle,
-    this.onNavigateNext,
-  }) : _status = initialStatus;
+    PairingState initialState = PairingState.scanning,
+    this.onError,
+    this.onPairedSuccess,
+  }) : _state = initialState;
 
-  PairingStatus _status;
-  String? _pairedCode;
-  Timer? _stateTimer;
-  Timer? _reconnectTimer;
-  final VoidCallback? onNavigateNext;
+  PairingState _state;
+  PairingSession? _activeSession;
+  String? _errorMessage;
 
-  PairingStatus get status => _status;
-  PairingStatusConfig get statusConfig => _status.config;
-  String? get pairedCode => _pairedCode;
+  final ValueChanged<String>? onError;
+  final VoidCallback? onPairedSuccess;
 
-  void startPairingProcess(String code) {
-    if (_status == PairingStatus.searching ||
-        _status == PairingStatus.connecting ||
-        _status == PairingStatus.connected) {
+  PairingState get state => _state;
+  PairingSession? get activeSession => _activeSession;
+  String? get errorMessage => _errorMessage;
+
+  /// Map internal PairingState to WaitingStatus widget's PairingStatus model
+  PairingStatus get status {
+    switch (_state) {
+      case PairingState.idle:
+      case PairingState.scanning:
+        return PairingStatus.idle;
+      case PairingState.qrDetected:
+      case PairingState.validating:
+        return PairingStatus.searching;
+      case PairingState.connecting:
+      case PairingState.socketConnected:
+      case PairingState.authenticating:
+      case PairingState.waitingResponse:
+        return PairingStatus.connecting;
+      case PairingState.paired:
+        return PairingStatus.connected;
+      case PairingState.failed:
+        return PairingStatus.failed;
+    }
+  }
+
+  PairingStatusConfig get statusConfig => status.config;
+
+  /// Handles incoming raw QR data from scanner
+  Future<void> handleQrScan(String rawData) async {
+    if (_state.isProcessing || _state == PairingState.paired) {
       return;
     }
 
-    _pairedCode = code;
-    _setStatus(PairingStatus.searching);
+    _setState(PairingState.qrDetected);
+    debugPrint('[PAIRING] QR detected');
 
-    _cancelTimers();
+    _setState(PairingState.validating);
+    final result = QrValidator.validate(rawData);
 
-    // Simulate searching -> connecting phase
-    _stateTimer = Timer(const Duration(seconds: 2), () {
-      if (_status != PairingStatus.searching) return;
+    if (result is QrValidationFailure) {
+      setFailed(result.errorMessage);
+      return;
+    }
 
-      _setStatus(PairingStatus.connecting);
-
-      // Simulate connecting -> connected phase
-      _stateTimer = Timer(const Duration(seconds: 2), () {
-        if (_status != PairingStatus.connecting) return;
-        setConnected();
-      });
-    });
-  }
-
-  void setConnected() {
-    _setStatus(PairingStatus.connected);
-    _cancelTimers();
-
-    // Small success vibration (mobile only)
-    HapticFeedback.lightImpact();
-
-    // Automatically navigate after a short delay if requested
-    _stateTimer = Timer(const Duration(milliseconds: 1500), () {
-      if (_status == PairingStatus.connected) {
-        onNavigateNext?.call();
-      }
-    });
-  }
-
-  void setFailed() {
-    _cancelTimers();
-    _setStatus(PairingStatus.failed);
-    HapticFeedback.heavyImpact();
-  }
-
-  void setConnectionLost() {
-    _cancelTimers();
-    _setStatus(PairingStatus.lost);
-
-    // Automatically try reconnecting after 3 seconds
-    _reconnectTimer = Timer(const Duration(seconds: 3), () {
-      if (_status == PairingStatus.lost) {
-        if (_pairedCode != null && _pairedCode!.isNotEmpty) {
-          startPairingProcess(_pairedCode!);
-        } else {
-          _setStatus(PairingStatus.searching);
-          _stateTimer = Timer(const Duration(seconds: 2), () {
-            if (_status == PairingStatus.searching) {
-              setConnected();
-            }
-          });
-        }
-      }
-    });
-  }
-
-  void setTimeout() {
-    _cancelTimers();
-    _setStatus(PairingStatus.timeout);
-  }
-
-  void retry() {
-    _cancelTimers();
-    if (_pairedCode != null && _pairedCode!.isNotEmpty) {
-      startPairingProcess(_pairedCode!);
-    } else {
-      _setStatus(PairingStatus.searching);
-      _stateTimer = Timer(const Duration(seconds: 2), () {
-        if (_status == PairingStatus.searching) {
-          _setStatus(PairingStatus.connecting);
-          _stateTimer = Timer(const Duration(seconds: 2), () {
-            if (_status == PairingStatus.connecting) {
-              setConnected();
-            }
-          });
-        }
-      });
+    if (result is QrValidationSuccess) {
+      _activeSession = result.session;
+      await _executeConnection(result.session);
     }
   }
 
-  void resetToIdle() {
-    _cancelTimers();
-    _pairedCode = null;
-    _setStatus(PairingStatus.idle);
+  /// Alias for pair code processing
+  void startPairCodeProcess(String code) => handlePairCode(code);
+
+  /// Handles manual pair code input
+  Future<void> handlePairCode(String code) async {
+    if (_state.isProcessing || _state == PairingState.paired) {
+      return;
+    }
+
+    final validationError = PairCodeValidator.getValidationError(code);
+    if (validationError != null) {
+      setFailed(validationError);
+      return;
+    }
+
+    setFailed('Pairing with code requires an active desktop session. Please scan the QR code.');
   }
 
-  void _setStatus(PairingStatus newStatus) {
-    if (_status != newStatus) {
-      _status = newStatus;
+  Future<void> _executeConnection(PairingSession session) async {
+    _setState(PairingState.connecting);
+
+    final success = await ConnectionService.instance.connectAndAuthenticate(
+      session,
+      onStageChange: (stage) {
+        switch (stage) {
+          case 'connecting':
+            _setState(PairingState.connecting);
+            break;
+          case 'socketConnected':
+            _setState(PairingState.socketConnected);
+            break;
+          case 'authenticating':
+            _setState(PairingState.authenticating);
+            break;
+          case 'waitingResponse':
+            _setState(PairingState.waitingResponse);
+            break;
+          case 'paired':
+            _setState(PairingState.paired);
+            break;
+          case 'error':
+          case 'authTimeout':
+            _setState(PairingState.failed);
+            break;
+        }
+      },
+    );
+
+    if (success) {
+      _setState(PairingState.paired);
+      HapticFeedback.lightImpact();
+      onPairedSuccess?.call();
+    } else {
+      setFailed('Failed to establish a secure connection with the desktop.');
+    }
+  }
+
+  void setFailed(String message) {
+    _errorMessage = message;
+    _setState(PairingState.failed);
+    HapticFeedback.heavyImpact();
+    onError?.call(message);
+  }
+
+  /// Alias for restarting scanner/resetting to scanning
+  void resetToIdle() => resetToScanning();
+  void retry() => resetToScanning();
+
+  /// Resets state back to scanning allowing the user to scan again
+  Future<void> resetToScanning() async {
+    await ConnectionService.instance.disconnect();
+    _errorMessage = null;
+    _activeSession = null;
+    _setState(PairingState.scanning);
+    debugPrint('[PAIRING] Scanner restarted');
+  }
+
+  void _setState(PairingState newState) {
+    if (_state != newState) {
+      _state = newState;
       notifyListeners();
     }
-  }
-
-  void _cancelTimers() {
-    _stateTimer?.cancel();
-    _stateTimer = null;
-    _reconnectTimer?.cancel();
-    _reconnectTimer = null;
-  }
-
-  @override
-  void dispose() {
-    _cancelTimers();
-    super.dispose();
   }
 }

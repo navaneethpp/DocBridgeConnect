@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:docbridgeconnect/features/pairing/controller/pairing_controller.dart';
 import 'package:docbridgeconnect/features/pairing/models/pairing_status.dart';
 import 'package:docbridgeconnect/features/pairing/widgets/waiting_status.dart';
@@ -44,17 +45,40 @@ void main() {
       controller.dispose();
     });
 
-    test('startPairingProcess transitions to searching', () {
+    test('handleQrScan with valid payload initiates connection flow', () async {
       final controller = PairingController();
-      controller.startPairingProcess('123456');
-      expect(controller.status, equals(PairingStatus.searching));
+      final validPayload = jsonEncode({
+        'version': 1,
+        'type': 'pairing',
+        'host': '127.0.0.1',
+        'port': 59999,
+        'sessionId': 'sess_123',
+        'pairCode': '123456',
+        'token': 'tok_123',
+        'expiresAt': DateTime.now().add(const Duration(minutes: 30)).toIso8601String(),
+      });
+
+      final scanFuture = controller.handleQrScan(validPayload);
+      expect(controller.status, equals(PairingStatus.connecting));
+
+      await scanFuture;
+      expect(controller.status, equals(PairingStatus.failed));
       controller.dispose();
     });
 
-    test('resetToIdle resets status', () {
+    test('startPairCodeProcess with invalid code transitions to failed', () {
       final controller = PairingController();
-      controller.startPairingProcess('123456');
-      controller.resetToIdle();
+      controller.startPairCodeProcess('123');
+      expect(controller.status, equals(PairingStatus.failed));
+      controller.dispose();
+    });
+
+    test('resetToScanning resets status to idle/scanning', () async {
+      final controller = PairingController();
+      controller.setFailed('Test error');
+      expect(controller.status, equals(PairingStatus.failed));
+
+      await controller.resetToScanning();
       expect(controller.status, equals(PairingStatus.idle));
       controller.dispose();
     });
