@@ -13,7 +13,9 @@ class PairingController extends ChangeNotifier {
     PairingState initialState = PairingState.scanning,
     this.onError,
     this.onPairedSuccess,
-  }) : _state = initialState;
+  }) : _state = initialState {
+    ConnectionService.instance.addStateListener(_onConnectionStateChanged);
+  }
 
   PairingState _state;
   PairingSession? _activeSession;
@@ -25,6 +27,36 @@ class PairingController extends ChangeNotifier {
   PairingState get state => _state;
   PairingSession? get activeSession => _activeSession;
   String? get errorMessage => _errorMessage;
+
+  void _onConnectionStateChanged(ServiceConnectionState connectionState) {
+    switch (connectionState) {
+      case ServiceConnectionState.reconnecting:
+        _setState(PairingState.reconnecting);
+        break;
+      case ServiceConnectionState.connecting:
+        _setState(PairingState.connecting);
+        break;
+      case ServiceConnectionState.authenticating:
+        _setState(PairingState.authenticating);
+        break;
+      case ServiceConnectionState.connected:
+        if (_state != PairingState.paired) {
+          _setState(PairingState.paired);
+        }
+        break;
+      case ServiceConnectionState.disconnected:
+      case ServiceConnectionState.failed:
+        if (_state == PairingState.paired || _state == PairingState.connecting) {
+          debugPrint('[PAIRING] Connection state changed to $connectionState — setting UI state to failed/disconnected');
+          setFailed('Connection closed');
+        }
+        break;
+      case ServiceConnectionState.idle:
+      case ServiceConnectionState.scanning:
+        _setState(PairingState.scanning);
+        break;
+    }
+  }
 
   /// Map internal PairingState to WaitingStatus widget's PairingStatus model
   PairingStatus get status {
@@ -40,8 +72,11 @@ class PairingController extends ChangeNotifier {
       case PairingState.authenticating:
       case PairingState.waitingResponse:
         return PairingStatus.connecting;
+      case PairingState.reconnecting:
+        return PairingStatus.reconnecting;
       case PairingState.paired:
         return PairingStatus.connected;
+      case PairingState.disconnected:
       case PairingState.failed:
         return PairingStatus.failed;
     }
@@ -97,6 +132,9 @@ class PairingController extends ChangeNotifier {
       session,
       onStageChange: (stage) {
         switch (stage) {
+          case 'reconnecting':
+            _setState(PairingState.reconnecting);
+            break;
           case 'connecting':
             _setState(PairingState.connecting);
             break;
@@ -154,5 +192,11 @@ class PairingController extends ChangeNotifier {
       _state = newState;
       notifyListeners();
     }
+  }
+
+  @override
+  void dispose() {
+    ConnectionService.instance.removeStateListener(_onConnectionStateChanged);
+    super.dispose();
   }
 }

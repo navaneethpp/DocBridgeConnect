@@ -8,6 +8,8 @@ enum PairingState {
   authenticating,
   waitingResponse,
   paired,
+  reconnecting,
+  disconnected,
   failed,
 }
 
@@ -18,7 +20,11 @@ extension PairingStateX on PairingState {
       this == PairingState.connecting ||
       this == PairingState.socketConnected ||
       this == PairingState.authenticating ||
-      this == PairingState.waitingResponse;
+      this == PairingState.waitingResponse ||
+      this == PairingState.reconnecting;
 
-  bool get isTerminal => this == PairingState.paired || this == PairingState.failed;
+  bool get isTerminal =>
+      this == PairingState.paired ||
+      this == PairingState.disconnected ||
+      this == PairingState.failed;
 }

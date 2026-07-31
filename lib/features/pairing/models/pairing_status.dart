@@ -5,6 +5,7 @@ enum PairingStatus {
   idle,
   searching,
   connecting,
+  reconnecting,
   connected,
   failed,
   lost,
@@ -75,6 +76,16 @@ extension PairingStatusX on PairingStatus {
           icon: Icons.lock_outline_rounded,
           iconColor: AppColors.primary,
           animationType: StatusAnimationType.progress,
+          isContinueEnabled: false,
+        );
+
+      case PairingStatus.reconnecting:
+        return const PairingStatusConfig(
+          status: PairingStatus.reconnecting,
+          title: 'Reconnecting to desktop...',
+          icon: Icons.sync_rounded,
+          iconColor: AppColors.primary,
+          animationType: StatusAnimationType.rotatingSync,
           isContinueEnabled: false,
         );
 

@@ -9,7 +9,7 @@ import 'package:docbridgeconnect/routes/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({
     super.key,
     this.session,
@@ -18,8 +18,34 @@ class HomeScreen extends StatelessWidget {
   final PairingSession? session;
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    ConnectionService.instance.addStateListener(_onConnectionStateChanged);
+  }
+
+  @override
+  void dispose() {
+    ConnectionService.instance.removeStateListener(_onConnectionStateChanged);
+    super.dispose();
+  }
+
+  void _onConnectionStateChanged(ServiceConnectionState state) {
+    if (state == ServiceConnectionState.disconnected || state == ServiceConnectionState.failed) {
+      if (mounted) {
+        debugPrint('[HomeScreen] Connection lost or closed — navigating back to pairing screen');
+        context.go(RouteNames.pairing);
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final activeSession = session ?? ConnectionService.instance.activeSession;
+    final activeSession = widget.session ?? ConnectionService.instance.activeSession;
     final deviceName = activeSession?.deviceName ?? 'Desktop Workstation';
     final sessionId = activeSession?.sessionId ?? 'SESSION-849204';
 
@@ -33,7 +59,7 @@ class HomeScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.power_settings_new_rounded, color: AppColors.error),
             onPressed: () async {
-              await ConnectionService.instance.disconnect();
+              await ConnectionService.instance.disconnect(reason: 'User disconnected via App Bar power icon');
               if (context.mounted) {
                 context.go(RouteNames.pairing);
               }
@@ -162,7 +188,7 @@ class HomeScreen extends StatelessWidget {
                 icon: Icons.link_off_rounded,
                 enabled: true,
                 onPressed: () async {
-                  await ConnectionService.instance.disconnect();
+                  await ConnectionService.instance.disconnect(reason: 'User tapped Disconnect Device button');
                   if (context.mounted) {
                     context.go(RouteNames.pairing);
                   }

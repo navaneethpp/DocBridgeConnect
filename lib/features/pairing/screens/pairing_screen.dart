@@ -85,6 +85,7 @@ class _PairingScreenState extends State<PairingScreen> {
   SecurityStatus _getSecurityBadgeStatus() {
     switch (_controller.status) {
       case PairingStatus.connecting:
+      case PairingStatus.reconnecting:
       case PairingStatus.searching:
         return SecurityStatus.connecting;
       case PairingStatus.failed:
