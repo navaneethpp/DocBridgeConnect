@@ -171,6 +171,9 @@ class ConnectionService {
                   },
                 );
                 debugPrint('[Socket] Pong sent');
+              } else if (type == 'disconnect') {
+                debugPrint('[Socket] Disconnect command received from server');
+                disconnect(reason: 'Disconnect requested by desktop website', initiatedBy: 'Remote');
               }
             }
           } catch (e, st) {
